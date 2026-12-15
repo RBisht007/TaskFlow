@@ -4,9 +4,10 @@ TaskFlow is a modular distributed task and webhook processing platform.
 
 ## Status
 
-Phases 1 and 2 are complete. The repository contains the API foundation, async SQLAlchemy
-models, and the initial Alembic migration. PostgreSQL and Docker are unavailable in the current
-development environment, so live migration execution remains to be verified.
+Phases 1 through 3 are complete. The repository contains the API foundation, async SQLAlchemy
+models, the initial Alembic migration, and a Redis Streams queue. PostgreSQL, Redis, and Docker
+are unavailable in the current development environment, so live infrastructure verification
+remains outstanding; queue behavior is covered with fakeredis.
 
 ## Local setup
 
@@ -38,3 +39,10 @@ synchronous `psycopg` driver for migrations. Generate offline SQL without a data
 alembic upgrade head --sql
 alembic downgrade 0001_initial:base --sql
 ```
+
+## Redis queue
+
+The async Redis Streams implementation uses one stream per queue priority and a consumer group
+for competing consumers. It provides weighted priority fairness, acknowledgements, pending
+message inspection, and recovery of abandoned deliveries. See [docs/redis-queue.md](docs/redis-queue.md)
+for the queue API and operational details.

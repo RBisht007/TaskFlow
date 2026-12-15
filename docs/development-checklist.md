@@ -2,7 +2,7 @@
 
 - [x] Phase 1: project foundation and environment setup
 - [x] Phase 2: database models and migrations
-- [ ] Phase 3: Redis queue implementation
+- [x] Phase 3: Redis queue implementation
 - [ ] Phase 4: worker system
 - [ ] Phase 5: reliability and fault tolerance
 - [ ] Phase 6: scheduler and retries
@@ -30,3 +30,13 @@
 - [x] Initial migration added and PostgreSQL offline SQL generation verified
 - [x] Model metadata tests pass
 - [ ] Live PostgreSQL upgrade/downgrade (PostgreSQL and Docker are unavailable in this environment)
+
+## Phase 3 acceptance
+
+- [x] Async Redis Streams queue with separate critical, high, normal, and low priority streams
+- [x] Idempotent consumer-group setup, atomic Lua enqueue/acknowledge operations, and pending tracking
+- [x] Configurable weighted priority fairness prevents lower-priority starvation
+- [x] Abandoned pending-message recovery and delivery-count tracking
+- [x] fakeredis integration tests cover stream operations, Lua scripts, fairness, and recovery
+- [x] Full test suite, Ruff lint, and mypy pass
+- [x] Live Redis/Docker unavailable locally; fakeredis used for queue integration validation
