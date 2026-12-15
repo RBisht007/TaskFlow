@@ -1,0 +1,23 @@
+# TaskFlow Development Checklist
+
+- [x] Phase 1: project foundation and environment setup
+- [ ] Phase 2: database models and migrations
+- [ ] Phase 3: Redis queue implementation
+- [ ] Phase 4: worker system
+- [ ] Phase 5: reliability and fault tolerance
+- [ ] Phase 6: scheduler and retries
+- [ ] Phase 7: APIs, authentication, and webhooks
+- [ ] Phase 8: React dashboard
+- [ ] Phase 9: monitoring and Docker
+- [ ] Phase 10: testing, documentation, and final review
+
+## Phase 1 acceptance
+
+- [x] Workspace inspected
+- [x] `.venv` created
+- [x] Project configuration created
+- [x] Master instructions saved
+- [x] Development checklist saved
+- [x] API package scaffolded
+- [x] Health endpoint tests pass
+- [x] Lint and type checks pass
