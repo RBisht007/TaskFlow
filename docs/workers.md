@@ -32,10 +32,10 @@ asyncio.run(main())
 ```
 
 `send_notification` above is an application-defined async handler. Run the application entry
-point in each worker process. Handlers should load authoritative job state by `context.job_id`;
-the stream payload is transport data, not a substitute for the durable job record. Handlers must
-use `context.fencing_token` when writing to stateful downstream systems. Each worker ID is
-generated uniquely unless an explicit ID is supplied.
+point in each worker process. The worker claims the durable job from PostgreSQL and dispatches its authoritative payload;
+the stream payload is transport data, not a substitute for the job record. Handlers must use
+`context.fencing_token` when writing to stateful downstream systems. Each worker ID is generated
+uniquely unless an explicit ID is supplied.
 
 ## Leases, heartbeats, and shutdown
 
@@ -50,8 +50,17 @@ cannot renew or release a successor's lease. Handlers that perform writes must a
 at the write destination to reject delayed work from a stale lease holder.
 
 `request_stop()` stops message intake and lets active handlers finish before the worker removes
-its heartbeat. Lease renewal remains active while handlers run. A handler failure is logged and
-its stream entry remains pending for later recovery; it is not acknowledged.
+its heartbeat. Lease renewal remains active while handlers run. Job claims and attempt outcomes
+are persisted before acknowledging Redis messages. Duplicate messages for terminal jobs are
+acknowledged without another handler invocation; messages for actively running jobs remain
+pending. Handler failures and timeouts are persisted as terminal failures in Phase 5; retry
+scheduling is added in Phase 6.
+
+Handlers have a configurable execution timeout and stale durable claims are recoverable after
+the stale-worker timeout. If PostgreSQL or Redis is unavailable, the worker leaves uncompleted
+messages pending and retries Redis operations; active work whose Redis lease cannot be renewed
+is left for stale recovery. Delivery and execution are at least once, not exactly once. Make
+external side effects idempotent and enforce fencing tokens where supported.
 
 ## Configuration
 
@@ -65,8 +74,12 @@ The worker reads the following environment-backed settings:
 | `WORKER_HEARTBEAT_TTL_SECONDS` | `15` | Worker heartbeat expiration time |
 | `WORKER_EXECUTION_LEASE_SECONDS` | `30` | Execution lease duration |
 | `WORKER_LEASE_RENEW_INTERVAL_SECONDS` | `10` | Lease renewal period |
+| `WORKER_EXECUTION_TIMEOUT_SECONDS` | `60` | Maximum handler execution duration |
+| `WORKER_STALE_AFTER_SECONDS` | `120` | Time before another worker can reclaim a stale job |
 | `WORKER_RECOVERY_IDLE_SECONDS` | `30` | Minimum pending idle time before reclaim |
 | `WORKER_RECOVERY_CHECK_INTERVAL_SECONDS` | `5` | How often to scan pending messages for reclaim |
 
-Worker unit and concurrency behavior is tested with fakeredis. Live Redis integration remains a
-deployment validation step.
+Worker, duplicate delivery, timeout, stale recovery, and injected outage behavior is tested with
+fakeredis and a durable-store test double. Live PostgreSQL and Redis integration remains a
+deployment validation step. See [reliability.md](reliability.md) for outbox operation and the
+at-least-once guarantee.

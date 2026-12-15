@@ -51,3 +51,15 @@
 - [x] fakeredis unit and concurrency tests cover worker lifecycle, leases, fencing, heartbeat expiry, and recovery
 - [x] Full test suite (19 tests), Ruff lint, and mypy pass
 - [ ] Live Redis worker smoke test (Redis is unavailable in this environment)
+
+## Phase 5 acceptance
+
+- [x] Reliability migration adds durable job ownership and recoverable outbox claim state
+- [x] PostgreSQL outbox publisher uses `SKIP LOCKED`, retries Redis errors, and reclaims stale publishes
+- [x] Worker persists job/attempt claims and terminal outcomes before acknowledging messages
+- [x] Duplicate messages skip terminal jobs and do not acknowledge jobs with an active owner
+- [x] Configurable execution timeouts, stale-worker recovery, and Redis/PostgreSQL retry paths implemented
+- [x] fakeredis and database-session test-double cases cover publishing, duplicates, timeouts, and injected Redis/PostgreSQL failures
+- [x] Full suite (30 tests), Ruff, mypy, and offline migration upgrade/downgrade SQL pass
+- [ ] Live PostgreSQL and Redis integration/fault-injection smoke tests (services unavailable locally)
+- [x] Delivery guarantee documented as at-least-once; exactly-once execution is not claimed

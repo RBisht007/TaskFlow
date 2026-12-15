@@ -3,17 +3,28 @@
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from taskflow.config import settings
+from taskflow.db.session import SessionFactory
 from taskflow.queue import QueueMessage, RedisStreamQueue
+from taskflow.workers.jobs import DurableJobStore, JobStore
 from taskflow.workers.leases import ExecutionLease, ExecutionLeaseManager
 from taskflow.workers.registry import TaskContext, TaskHandler, TaskRegistry
 
 logger = logging.getLogger(__name__)
+
+
+class _ExecutionLeaseLost(RuntimeError):
+    pass
+
+
+class _ExecutionTimedOut(TimeoutError):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +35,8 @@ class WorkerConfig:
     heartbeat_ttl_seconds: float = 15
     execution_lease_seconds: float = 30
     lease_renew_interval_seconds: float = 10
+    execution_timeout_seconds: float = 60
+    stale_worker_timeout_seconds: float = 120
     recovery_idle_seconds: float = 30
     recovery_check_interval_seconds: float = 5
 
@@ -36,6 +49,8 @@ class WorkerConfig:
             self.heartbeat_ttl_seconds,
             self.execution_lease_seconds,
             self.lease_renew_interval_seconds,
+            self.execution_timeout_seconds,
+            self.stale_worker_timeout_seconds,
             self.recovery_check_interval_seconds,
         )
         if any(duration <= 0 for duration in durations):
@@ -46,6 +61,8 @@ class WorkerConfig:
             raise ValueError("heartbeat interval must be less than heartbeat TTL")
         if self.lease_renew_interval_seconds >= self.execution_lease_seconds:
             raise ValueError("lease renewal interval must be less than execution lease TTL")
+        if self.stale_worker_timeout_seconds <= self.execution_timeout_seconds:
+            raise ValueError("stale worker timeout must exceed the execution timeout")
         if self.heartbeat_ttl_seconds < 0.001 or self.execution_lease_seconds < 0.001:
             raise ValueError("heartbeat and execution lease TTLs must be at least one millisecond")
 
@@ -58,6 +75,8 @@ class WorkerConfig:
             heartbeat_ttl_seconds=settings.worker_heartbeat_ttl_seconds,
             execution_lease_seconds=settings.worker_execution_lease_seconds,
             lease_renew_interval_seconds=settings.worker_lease_renew_interval_seconds,
+            execution_timeout_seconds=settings.worker_execution_timeout_seconds,
+            stale_worker_timeout_seconds=settings.worker_stale_after_seconds,
             recovery_idle_seconds=settings.worker_recovery_idle_seconds,
             recovery_check_interval_seconds=settings.worker_recovery_check_interval_seconds,
         )
@@ -113,6 +132,7 @@ class Worker:
         task_registry: TaskRegistry,
         config: WorkerConfig | None = None,
         worker_id: str | None = None,
+        job_store: JobStore | None = None,
     ) -> None:
         self.queue = queue
         self.task_registry = task_registry
@@ -120,6 +140,14 @@ class Worker:
         self.worker_id = uuid4().hex if worker_id is None else worker_id
         if not self.worker_id:
             raise ValueError("worker_id must not be empty")
+        self.job_store = (
+            DurableJobStore(
+                SessionFactory,
+                stale_after_seconds=self.config.stale_worker_timeout_seconds,
+            )
+            if job_store is None
+            else job_store
+        )
         self.directory = WorkerDirectory(queue.redis)
         self.leases = ExecutionLeaseManager(queue.redis, queue.queue_name)
         self._stop_event = asyncio.Event()
@@ -133,13 +161,20 @@ class Worker:
         if self._started:
             raise RuntimeError("a Worker instance can only be run once")
         self._started = True
-        await self.queue.ensure_group()
-        await self.directory.heartbeat(self.worker_id, self.config.heartbeat_ttl_ms)
+        while not self._stop_event.is_set():
+            try:
+                await self.queue.ensure_group()
+                await self.directory.heartbeat(self.worker_id, self.config.heartbeat_ttl_ms)
+                break
+            except Exception:
+                logger.exception(
+                    "Worker %s could not connect to Redis during startup", self.worker_id
+                )
+                await self._wait_before_retry()
 
         heartbeat_task = asyncio.create_task(self._heartbeat_loop())
         consumer_tasks = [
-            asyncio.create_task(self._consume(slot))
-            for slot in range(self.config.concurrency)
+            asyncio.create_task(self._consume(slot)) for slot in range(self.config.concurrency)
         ]
         stop_task = asyncio.create_task(self._stop_event.wait())
         try:
@@ -160,41 +195,55 @@ class Worker:
             if not stop_task.done():
                 stop_task.cancel()
                 await asyncio.gather(stop_task, return_exceptions=True)
-            await self.directory.unregister(self.worker_id)
+            try:
+                await self.directory.unregister(self.worker_id)
+            except Exception:
+                logger.exception("Worker %s could not remove its Redis heartbeat", self.worker_id)
 
     async def _heartbeat_loop(self) -> None:
         while True:
             await asyncio.sleep(self.config.heartbeat_interval_seconds)
-            await self.directory.heartbeat(self.worker_id, self.config.heartbeat_ttl_ms)
+            try:
+                await self.directory.heartbeat(self.worker_id, self.config.heartbeat_ttl_ms)
+            except Exception:
+                logger.exception("Worker %s could not refresh its Redis heartbeat", self.worker_id)
+
+    async def _wait_before_retry(self) -> None:
+        try:
+            await asyncio.wait_for(
+                self._stop_event.wait(), timeout=self.config.poll_interval_seconds
+            )
+        except TimeoutError:
+            pass
 
     async def _consume(self, slot: int) -> None:
         consumer_name = f"{self.worker_id}:{slot}"
         next_recovery_check = time.monotonic() + self.config.recovery_check_interval_seconds
         while not self._stop_event.is_set():
-            if time.monotonic() >= next_recovery_check:
-                recovered = await self.queue.recover_abandoned(
-                    consumer_name,
-                    min_idle_ms=self.config.recovery_idle_ms,
-                    count=1,
-                )
-                next_recovery_check = (
-                    time.monotonic() + self.config.recovery_check_interval_seconds
-                )
-                if recovered:
-                    await self._process(recovered[0])
-                    continue
-
-            message = await self.queue.read_next(consumer_name)
-            if message is None:
-                try:
-                    await asyncio.wait_for(
-                        self._stop_event.wait(),
-                        timeout=self.config.poll_interval_seconds,
+            try:
+                if time.monotonic() >= next_recovery_check:
+                    recovered = await self.queue.recover_abandoned(
+                        consumer_name,
+                        min_idle_ms=self.config.recovery_idle_ms,
+                        count=1,
                     )
-                except TimeoutError:
-                    pass
-                continue
-            await self._process(message)
+                    next_recovery_check = (
+                        time.monotonic() + self.config.recovery_check_interval_seconds
+                    )
+                    if recovered:
+                        await self._process(recovered[0])
+                        continue
+
+                message = await self.queue.read_next(consumer_name)
+                if message is None:
+                    await self._wait_before_retry()
+                    continue
+                await self._process(message)
+            except Exception:
+                logger.exception(
+                    "Worker %s encountered a transient processing error", self.worker_id
+                )
+                await self._wait_before_retry()
 
     async def _process(self, message: QueueMessage) -> None:
         lease = await self.leases.acquire(
@@ -206,24 +255,63 @@ class Worker:
             return
 
         try:
-            handler = self.task_registry.resolve(message.payload.get("task_type"))
-            await self._execute_with_lease(handler, message, lease)
-            if not await self.leases.renew(lease, self.config.execution_lease_ttl_ms):
-                raise RuntimeError(f"execution lease lost for job {message.job_id!r}")
+            claim = await self.job_store.claim(message.job_id, message.queue_name, self.worker_id)
+            if claim.execution is None:
+                if claim.acknowledge_message and not await self.queue.acknowledge(message):
+                    logger.debug(
+                        "Duplicate message for job %s was already acknowledged", message.job_id
+                    )
+                return
+
+            execution = claim.execution
+            durable_message = replace(message, payload=execution.payload)
+            try:
+                handler = self.task_registry.resolve(durable_message.payload.get("task_type"))
+                await self._execute_with_lease(handler, durable_message, lease)
+            except _ExecutionLeaseLost:
+                logger.warning(
+                    "Worker %s lost its lease for job %s", self.worker_id, message.job_id
+                )
+                return
+            except _ExecutionTimedOut:
+                if await self.job_store.fail(
+                    execution,
+                    self.worker_id,
+                    f"Execution exceeded {self.config.execution_timeout_seconds}s",
+                ):
+                    await self.queue.acknowledge(message)
+                logger.warning("Job %s exceeded its execution timeout", message.job_id)
+                return
+            except Exception as error:
+                if await self.job_store.fail(execution, self.worker_id, str(error)):
+                    await self.queue.acknowledge(message)
+                logger.exception("Task handler failed for job %s", message.job_id)
+                return
+
+            try:
+                lease_renewed = await self.leases.renew(lease, self.config.execution_lease_ttl_ms)
+            except RedisError as error:
+                raise _ExecutionLeaseLost("Redis lease renewal failed") from error
+            if not lease_renewed:
+                raise _ExecutionLeaseLost(f"execution lease lost for job {message.job_id!r}")
+            if not await self.job_store.succeed(execution, self.worker_id):
+                logger.warning(
+                    "Worker %s lost durable ownership of job %s before completion",
+                    self.worker_id,
+                    message.job_id,
+                )
+                return
             if not await self.queue.acknowledge(message):
                 logger.warning(
                     "Worker %s finished job %s but its queue message was already acknowledged",
                     self.worker_id,
                     message.job_id,
                 )
-        except Exception:
-            logger.exception(
-                "Worker %s failed to process job %s; leaving its message pending",
-                self.worker_id,
-                message.job_id,
-            )
         finally:
-            await self.leases.release(lease)
+            try:
+                await self.leases.release(lease)
+            except Exception:
+                logger.exception("Worker %s could not release its execution lease", self.worker_id)
 
     async def _execute_with_lease(
         self,
@@ -237,19 +325,32 @@ class Worker:
             fencing_token=lease.fencing_token,
         )
         handler_task = asyncio.create_task(handler(task_context, message.payload))
+        execution_timeout = asyncio.timeout(self.config.execution_timeout_seconds)
         try:
-            while True:
-                done, _ = await asyncio.wait(
-                    [handler_task],
-                    timeout=self.config.lease_renew_interval_seconds,
-                )
-                if done:
-                    handler_task.result()
-                    return
-                if not await self.leases.renew(
-                    lease, self.config.execution_lease_ttl_ms
-                ):
-                    raise RuntimeError(f"execution lease lost for job {message.job_id!r}")
+            try:
+                async with execution_timeout:
+                    while True:
+                        done, _ = await asyncio.wait(
+                            [handler_task],
+                            timeout=self.config.lease_renew_interval_seconds,
+                        )
+                        if done:
+                            handler_task.result()
+                            return
+                        try:
+                            lease_renewed = await self.leases.renew(
+                                lease, self.config.execution_lease_ttl_ms
+                            )
+                        except RedisError as error:
+                            raise _ExecutionLeaseLost("Redis lease renewal failed") from error
+                        if not lease_renewed:
+                            raise _ExecutionLeaseLost(
+                                f"execution lease lost for job {message.job_id!r}"
+                            )
+            except TimeoutError as error:
+                if execution_timeout.expired():
+                    raise _ExecutionTimedOut from error
+                raise
         finally:
             if not handler_task.done():
                 handler_task.cancel()

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     worker_heartbeat_ttl_seconds: float = 15
     worker_execution_lease_seconds: float = 30
     worker_lease_renew_interval_seconds: float = 10
+    worker_execution_timeout_seconds: float = 60
+    worker_stale_after_seconds: float = 120
     worker_recovery_idle_seconds: float = 30
     worker_recovery_check_interval_seconds: float = 5
 

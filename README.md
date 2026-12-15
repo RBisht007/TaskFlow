@@ -4,8 +4,8 @@ TaskFlow is a modular distributed task and webhook processing platform.
 
 ## Status
 
-Phases 1 through 4 are complete. The repository contains the API foundation, async SQLAlchemy
-models, the initial Alembic migration, a Redis Streams queue, and an independent worker runtime.
+Phases 1 through 4 are complete. Phase 5 adds the transactional outbox publisher, durable job
+state transitions, bounded worker execution, and recovery paths.
 PostgreSQL, Redis, and Docker are unavailable in the current development environment, so live
 infrastructure verification remains outstanding; queue and worker behavior are covered with
 fakeredis.
@@ -51,3 +51,8 @@ for the queue API and operational details.
 The worker runtime runs independently from the API, uses an explicit allow-listed task registry,
 and provides configurable concurrency, heartbeats, execution leases, fencing tokens, and graceful
 shutdown. See [docs/workers.md](docs/workers.md) for worker setup and configuration.
+
+The PostgreSQL outbox publisher bridges durable job events to Redis Streams with at-least-once
+delivery. Worker duplicate handling and durable completion records make replay safe at the job
+state boundary, but not exactly once across external side effects. See
+[docs/reliability.md](docs/reliability.md) for operating guarantees, recovery, and limitations.
