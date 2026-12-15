@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     worker_stale_after_seconds: float = 120
     worker_recovery_idle_seconds: float = 30
     worker_recovery_check_interval_seconds: float = 5
+    scheduler_poll_interval_seconds: float = 1
+    scheduler_recovery_interval_seconds: float = 30
+    scheduler_lease_seconds: float = 30
+    scheduler_batch_size: int = 100
+    retry_max_attempts: int = 3
+    retry_base_delay_seconds: float = 1
+    retry_max_delay_seconds: float = 300
+    retry_jitter_ratio: float = 0.2
 
 
 settings = Settings()

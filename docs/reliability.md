@@ -46,11 +46,16 @@ retried; persistent failures should be alerted on operationally.
 
 ## Durable worker execution
 
-Workers claim queued jobs in a PostgreSQL transaction, create a `JobAttempt`, and update the
-job to `running` with an owner and timestamp. The handler payload is loaded from PostgreSQL,
-not trusted from the Redis message. A successful or failed handler stores the terminal job
-and attempt state before acknowledging the Redis message. Failure and timeout are terminal
-in this phase; retry scheduling is Phase 6.
+Workers claim available queued jobs in a PostgreSQL transaction, create a `JobAttempt`, and
+update the job to `running` with an owner and timestamp. The handler payload is loaded from
+PostgreSQL, not trusted from the Redis message. Success stores the terminal job and attempt
+state before acknowledging the Redis message. Handler failures and timeouts use the Phase 6
+retry manager: attempts are persisted as failed, then the job is either returned to `queued`
+with a future `available_at`, or marked failed with a transactional dead-letter outbox event.
+
+The retry policy defaults to three total attempts, capped exponential backoff, and jitter.
+Exhausted jobs are sent to `taskflow:{queue}:dead-letter` by the outbox publisher. See
+[scheduler.md](scheduler.md) for policy configuration and scheduler operation.
 
 Duplicate messages for succeeded, failed, cancelled, or missing jobs are acknowledged without
 calling a handler. If a durable job is already running, a duplicate remains pending; if the
@@ -59,7 +64,8 @@ Stale attempts are marked failed before a replacement attempt is created.
 
 The default execution timeout is 60 seconds and the default stale-worker timeout is 120
 seconds. The stale timeout must exceed the execution timeout. A timed-out handler is cancelled
-and its job/attempt are marked failed. Cancellation cannot undo an external side effect that
+and its job/attempt follow the retry policy; after exhaustion the job is marked failed and
+routed to the dead-letter stream. Cancellation cannot undo an external side effect that
 already happened.
 
 PostgreSQL errors during claim/completion leave the Redis message unacknowledged. Redis read

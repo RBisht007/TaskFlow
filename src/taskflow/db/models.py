@@ -72,6 +72,7 @@ class Job(UUIDPrimaryKey, TimestampMixin, Base):
         Index("ix_jobs_tenant_status_available", "tenant_id", "status", "available_at"),
         Index("ix_jobs_queue_status_priority", "queue_name", "status", "priority"),
         Index("ix_jobs_status_locked_at", "status", "locked_at"),
+        Index("ix_jobs_queue_status_dispatched", "queue_name", "status", "dispatched_at"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(
@@ -88,6 +89,7 @@ class Job(UUIDPrimaryKey, TimestampMixin, Base):
     available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class JobAttempt(UUIDPrimaryKey, Base):

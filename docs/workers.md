@@ -52,9 +52,10 @@ at the write destination to reject delayed work from a stale lease holder.
 `request_stop()` stops message intake and lets active handlers finish before the worker removes
 its heartbeat. Lease renewal remains active while handlers run. Job claims and attempt outcomes
 are persisted before acknowledging Redis messages. Duplicate messages for terminal jobs are
-acknowledged without another handler invocation; messages for actively running jobs remain
-pending. Handler failures and timeouts are persisted as terminal failures in Phase 5; retry
-scheduling is added in Phase 6.
+acknowledged without another handler invocation; messages for actively running or not-yet-
+available jobs remain pending. Handler failures and timeouts are persisted through the Phase 6
+retry manager: jobs are rescheduled with capped exponential backoff and jitter, and exhausted
+jobs are routed to the dead-letter stream by the outbox publisher.
 
 Handlers have a configurable execution timeout and stale durable claims are recoverable after
 the stale-worker timeout. If PostgreSQL or Redis is unavailable, the worker leaves uncompleted
@@ -78,6 +79,14 @@ The worker reads the following environment-backed settings:
 | `WORKER_STALE_AFTER_SECONDS` | `120` | Time before another worker can reclaim a stale job |
 | `WORKER_RECOVERY_IDLE_SECONDS` | `30` | Minimum pending idle time before reclaim |
 | `WORKER_RECOVERY_CHECK_INTERVAL_SECONDS` | `5` | How often to scan pending messages for reclaim |
+| `SCHEDULER_POLL_INTERVAL_SECONDS` | `1` | Scheduler due-work poll interval |
+| `SCHEDULER_RECOVERY_INTERVAL_SECONDS` | `30` | Period for rebuilding Redis ZSET indexes from PostgreSQL |
+| `SCHEDULER_LEASE_SECONDS` | `30` | Scheduler coordination lease duration |
+| `SCHEDULER_BATCH_SIZE` | `100` | Maximum due items per scheduler cycle |
+| `RETRY_MAX_ATTEMPTS` | `3` | Total executions, including the initial attempt |
+| `RETRY_BASE_DELAY_SECONDS` | `1` | Exponential retry delay base |
+| `RETRY_MAX_DELAY_SECONDS` | `300` | Retry delay cap |
+| `RETRY_JITTER_RATIO` | `0.2` | Multiplicative jitter fraction, from `0` to `1` |
 
 Worker, duplicate delivery, timeout, stale recovery, and injected outage behavior is tested with
 fakeredis and a durable-store test double. Live PostgreSQL and Redis integration remains a

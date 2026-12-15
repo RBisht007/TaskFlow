@@ -2,7 +2,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -29,6 +29,8 @@ return redis.call('XADD', KEYS[1], '*', 'job_id', ARGV[1], 'payload', ARGV[2])
 _ACK_SCRIPT = """
 return redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
 """
+
+_DEAD_LETTER_STREAM = "taskflow:{queue}:dead-letter"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +87,10 @@ class RedisStreamQueue:
     def stream_name(self, priority: Priority) -> str:
         return f"taskflow:{self.queue_name}:jobs:{priority.value}"
 
+    @property
+    def dead_letter_stream_name(self) -> str:
+        return _DEAD_LETTER_STREAM.format(queue=self.queue_name)
+
     async def ensure_group(self) -> None:
         for priority in Priority:
             try:
@@ -112,6 +118,32 @@ class RedisStreamQueue:
             keys=[self.stream_name(selected_priority)],
             args=[job_id, serialized_payload],
         )
+        return str(message_id)
+
+    async def enqueue_dead_letter(
+        self,
+        job_id: str,
+        payload: dict[str, Any],
+        error: str,
+        attempt_count: int,
+    ) -> str:
+        if not job_id:
+            raise ValueError("job_id must not be empty")
+        if attempt_count < 1:
+            raise ValueError("attempt_count must be positive")
+        fields = cast(
+            dict[
+                bytes | bytearray | memoryview[int] | str | int | float,
+                bytes | bytearray | memoryview[int] | str | int | float,
+            ],
+            {
+                "job_id": job_id,
+                "payload": json.dumps(payload, separators=(",", ":"), sort_keys=True),
+                "error": error,
+                "attempt_count": str(attempt_count),
+            },
+        )
+        message_id = await self.redis.xadd(self.dead_letter_stream_name, fields)
         return str(message_id)
 
     async def read_next(self, consumer_name: str) -> QueueMessage | None:

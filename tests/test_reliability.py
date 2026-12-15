@@ -82,14 +82,33 @@ class _FakeSession:
             raise self.database.execute_errors.pop(0)
         if isinstance(statement, Update):
             values: dict[Any, Any] = statement._values or {}
-            for event in self.database.events:
+            table_name = getattr(statement.table, "name", "")
+            entities: list[Any]
+            if table_name == "jobs":
+                entities = self.database.jobs
+            elif table_name == "outbox_events":
+                entities = self.database.events
+            else:
+                entities = []
+            criteria_values = [
+                getattr(getattr(criterion, "right", None), "value", None)
+                for criterion in statement._where_criteria
+            ]
+            entity_id = next(
+                (value for value in criteria_values if isinstance(value, UUID)),
+                None,
+            )
+            target = next(
+                (entity for entity in entities if entity.id == entity_id),
+                None,
+            )
+            if target is not None:
                 for column, value in values.items():
                     setattr(
-                        event,
+                        target,
                         str(getattr(column, "key", column)),
                         getattr(value, "value", value),
                     )
-                break
         if self.database.execute_results:
             return _Result(self.database.execute_results.pop(0))
         return _Result(uuid4())
@@ -103,6 +122,7 @@ class _FakeDatabase:
         self.execute_errors: list[Exception] = []
         self.added: list[object] = []
         self.events: list[OutboxEvent] = []
+        self.jobs: list[Job] = []
 
 
 class _FakeSessionFactory:
@@ -221,6 +241,16 @@ async def test_outbox_publisher_publishes_to_redis_and_records_state(
         created_at=datetime.now(UTC),
     )
     database.events.append(event)
+    job = Job(
+        id=event.aggregate_id,
+        tenant_id=event.tenant_id,
+        queue_name="default",
+        status="queued",
+        payload=event.payload,
+        available_at=datetime.now(UTC),
+        dispatched_at=None,
+    )
+    database.jobs.append(job)
     queue = RedisStreamQueue(redis_client)
     publisher = OutboxPublisher(_session_factory(database), queue)
 
@@ -233,6 +263,41 @@ async def test_outbox_publisher_publishes_to_redis_and_records_state(
     assert message.priority is Priority.HIGH
     assert event.status == "published"
     assert event.attempts == 1
+    assert job.dispatched_at is not None
+
+
+@pytest.mark.asyncio
+async def test_outbox_routes_dead_letter_events_to_the_dead_letter_stream(
+    redis_client: fakeredis.aioredis.FakeRedis,
+) -> None:
+    database = _FakeDatabase()
+    event = OutboxEvent(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        event_type="job.dead_letter",
+        aggregate_id=uuid4(),
+        payload={
+            "payload": {"task_type": "work"},
+            "error": "attempt limit reached",
+            "attempt_count": 3,
+        },
+        status="pending",
+        attempts=0,
+        available_at=datetime.now(UTC),
+        created_at=datetime.now(UTC),
+    )
+    database.events.append(event)
+    queue = RedisStreamQueue(redis_client)
+    publisher = OutboxPublisher(_session_factory(database), queue)
+
+    assert await publisher.publish_once() == 1
+    entries = await redis_client.xrange(queue.dead_letter_stream_name)
+
+    assert event.status == "published"
+    assert len(entries) == 1
+    assert entries[0][1]["job_id"] == str(event.aggregate_id)
+    assert entries[0][1]["error"] == "attempt limit reached"
+    assert entries[0][1]["attempt_count"] == "3"
 
 
 @pytest.mark.asyncio

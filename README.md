@@ -5,10 +5,10 @@ TaskFlow is a modular distributed task and webhook processing platform.
 ## Status
 
 Phases 1 through 4 are complete. Phase 5 adds the transactional outbox publisher, durable job
-state transitions, bounded worker execution, and recovery paths.
-PostgreSQL, Redis, and Docker are unavailable in the current development environment, so live
-infrastructure verification remains outstanding; queue and worker behavior are covered with
-fakeredis.
+state transitions, bounded worker execution, and recovery paths. Phase 6 adds delayed and
+timezone-aware recurring scheduling, retry backoff, and dead-letter routing. Live PostgreSQL,
+Redis, and Docker verification remains outstanding in this environment; queue, worker, and
+scheduler behavior is covered with fakeredis.
 
 ## Local setup
 
@@ -56,3 +56,8 @@ The PostgreSQL outbox publisher bridges durable job events to Redis Streams with
 delivery. Worker duplicate handling and durable completion records make replay safe at the job
 state boundary, but not exactly once across external side effects. See
 [docs/reliability.md](docs/reliability.md) for operating guarantees, recovery, and limitations.
+
+Delayed and recurring jobs use recoverable Redis Sorted Set indexes backed by PostgreSQL job and
+schedule records. Workers coordinate scheduler activity across instances and use capped
+exponential retries with jitter before routing exhausted jobs to the dead-letter stream. See
+[docs/scheduler.md](docs/scheduler.md) for scheduling, cancellation, recovery, and retry behavior.

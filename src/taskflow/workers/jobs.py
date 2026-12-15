@@ -55,6 +55,13 @@ class DurableJobStore:
             if job is None or job.queue_name != queue_name:
                 return JobClaim(None, True)
 
+            if (
+                job.status == "queued"
+                and job.available_at is not None
+                and job.available_at > now
+            ):
+                return JobClaim(None, False)
+
             if job.status == "running":
                 if job.locked_at is not None and job.locked_at > now - self.stale_after:
                     return JobClaim(None, False)

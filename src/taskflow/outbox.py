@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from taskflow.db.models import OutboxEvent
+from taskflow.db.models import Job, OutboxEvent
 from taskflow.queue import Priority, RedisStreamQueue
 
 logger = logging.getLogger(__name__)
@@ -50,16 +50,40 @@ class OutboxPublisher:
         published = 0
         for claim in claims:
             try:
-                if claim.event_type != "job.queued":
+                if claim.event_type == "job.queued":
+                    priority = Priority(claim.payload.get("priority", Priority.NORMAL.value))
+                    dead_letter_data = None
+                elif claim.event_type == "job.dead_letter":
+                    payload = claim.payload.get("payload")
+                    error = claim.payload.get("error")
+                    attempt_count = claim.payload.get("attempt_count")
+                    if not isinstance(payload, dict) or not isinstance(error, str):
+                        raise ValueError("dead-letter event is missing its payload or error")
+                    if (
+                        not isinstance(attempt_count, int)
+                        or isinstance(attempt_count, bool)
+                        or attempt_count < 1
+                    ):
+                        raise ValueError("dead-letter event has an invalid attempt count")
+                    dead_letter_data = (payload, error, attempt_count)
+                else:
                     raise ValueError(f"unsupported outbox event type: {claim.event_type}")
-                priority = Priority(claim.payload.get("priority", Priority.NORMAL.value))
-            except ValueError as error:
-                await self._mark_failed(claim.event_id, str(error))
+            except ValueError as validation_error:
+                await self._mark_failed(claim.event_id, str(validation_error))
                 continue
 
             try:
-                await self.queue.enqueue(str(claim.aggregate_id), claim.payload, priority)
-                await self._mark_published(claim.event_id)
+                if dead_letter_data is None:
+                    await self.queue.enqueue(str(claim.aggregate_id), claim.payload, priority)
+                else:
+                    payload, dead_letter_error, attempt_count = dead_letter_data
+                    await self.queue.enqueue_dead_letter(
+                        str(claim.aggregate_id), payload, dead_letter_error, attempt_count
+                    )
+                await self._mark_published(
+                    claim.event_id,
+                    claim.aggregate_id if claim.event_type == "job.queued" else None,
+                )
                 published += 1
             except Exception as error:
                 logger.exception("Could not publish outbox event %s", claim.event_id)
@@ -107,7 +131,7 @@ class OutboxPublisher:
                 event.attempts += 1
             return claims
 
-    async def _mark_published(self, event_id: UUID) -> None:
+    async def _mark_published(self, event_id: UUID, job_id: UUID | None = None) -> None:
         async with self.sessions() as session, session.begin():
             await session.execute(
                 update(OutboxEvent)
@@ -119,6 +143,12 @@ class OutboxPublisher:
                     last_error=None,
                 )
             )
+            if job_id is not None:
+                await session.execute(
+                    update(Job)
+                    .where(Job.id == job_id, Job.status == "queued")
+                    .values(dispatched_at=datetime.now(UTC))
+                )
 
     async def _mark_failed(self, event_id: UUID, error: str) -> None:
         async with self.sessions() as session, session.begin():

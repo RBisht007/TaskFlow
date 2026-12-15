@@ -5,7 +5,7 @@
 - [x] Phase 3: Redis queue implementation
 - [x] Phase 4: worker system
 - [ ] Phase 5: reliability and fault tolerance
-- [ ] Phase 6: scheduler and retries
+- [ ] Phase 6: scheduler and retries (implementation complete; live infrastructure validation pending)
 - [ ] Phase 7: APIs, authentication, and webhooks
 - [ ] Phase 8: React dashboard
 - [ ] Phase 9: monitoring and Docker
@@ -63,3 +63,15 @@
 - [x] Full suite (30 tests), Ruff, mypy, and offline migration upgrade/downgrade SQL pass
 - [ ] Live PostgreSQL and Redis integration/fault-injection smoke tests (services unavailable locally)
 - [x] Delivery guarantee documented as at-least-once; exactly-once execution is not claimed
+
+## Phase 6 acceptance
+
+- [x] Delayed jobs use Redis ZSET indexes backed by PostgreSQL `available_at` state
+- [x] Recurring cron schedules use IANA timezones and timezone-aware occurrence calculation
+- [x] Job and recurring schedule cancellation update durable state and remove ZSET entries
+- [x] Scheduler index recovery, Redis lease coordination, and PostgreSQL schedule row locking implemented
+- [x] Retries use capped exponential backoff with jitter and a configurable total-attempt limit
+- [x] Exhausted jobs create transactional dead-letter outbox events routed to a Redis DLQ stream
+- [x] Unit, fakeredis integration-style, and multi-scheduler concurrency tests pass
+- [x] Full test suite, Ruff, mypy, and offline migration upgrade/downgrade SQL pass
+- [ ] Live PostgreSQL and Redis integration/failure-injection tests (services unavailable locally)

@@ -12,7 +12,9 @@ from redis.exceptions import RedisError
 from taskflow.config import settings
 from taskflow.db.session import SessionFactory
 from taskflow.queue import QueueMessage, RedisStreamQueue
-from taskflow.workers.jobs import DurableJobStore, JobStore
+from taskflow.retries import RetryDisposition, RetryManager, RetryPolicy
+from taskflow.scheduler import TaskScheduler
+from taskflow.workers.jobs import DurableJobStore, JobExecution, JobStore
 from taskflow.workers.leases import ExecutionLease, ExecutionLeaseManager
 from taskflow.workers.registry import TaskContext, TaskHandler, TaskRegistry
 
@@ -133,6 +135,7 @@ class Worker:
         config: WorkerConfig | None = None,
         worker_id: str | None = None,
         job_store: JobStore | None = None,
+        retry_manager: RetryManager | None = None,
     ) -> None:
         self.queue = queue
         self.task_registry = task_registry
@@ -140,6 +143,7 @@ class Worker:
         self.worker_id = uuid4().hex if worker_id is None else worker_id
         if not self.worker_id:
             raise ValueError("worker_id must not be empty")
+        use_durable_store = job_store is None
         self.job_store = (
             DurableJobStore(
                 SessionFactory,
@@ -150,6 +154,14 @@ class Worker:
         )
         self.directory = WorkerDirectory(queue.redis)
         self.leases = ExecutionLeaseManager(queue.redis, queue.queue_name)
+        self.scheduler = (
+            TaskScheduler(queue.redis, queue, SessionFactory) if use_durable_store else None
+        )
+        self.retry_manager = retry_manager
+        if self.retry_manager is None and self.scheduler is not None:
+            self.retry_manager = RetryManager(
+                SessionFactory, self.scheduler, RetryPolicy.from_settings()
+            )
         self._stop_event = asyncio.Event()
         self._started = False
 
@@ -176,10 +188,18 @@ class Worker:
         consumer_tasks = [
             asyncio.create_task(self._consume(slot)) for slot in range(self.config.concurrency)
         ]
+        scheduler_task = (
+            asyncio.create_task(self.scheduler.run(self._stop_event))
+            if self.scheduler is not None
+            else None
+        )
         stop_task = asyncio.create_task(self._stop_event.wait())
+        background_tasks = [*consumer_tasks, heartbeat_task, stop_task]
+        if scheduler_task is not None:
+            background_tasks.append(scheduler_task)
         try:
             done, _ = await asyncio.wait(
-                [*consumer_tasks, heartbeat_task, stop_task],
+                background_tasks,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if stop_task not in done:
@@ -190,6 +210,8 @@ class Worker:
         finally:
             self._stop_event.set()
             await asyncio.gather(*consumer_tasks, return_exceptions=True)
+            if scheduler_task is not None:
+                await asyncio.gather(scheduler_task, return_exceptions=True)
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
             if not stop_task.done():
@@ -274,16 +296,15 @@ class Worker:
                 )
                 return
             except _ExecutionTimedOut:
-                if await self.job_store.fail(
+                if await self._record_failure(
                     execution,
-                    self.worker_id,
                     f"Execution exceeded {self.config.execution_timeout_seconds}s",
                 ):
                     await self.queue.acknowledge(message)
                 logger.warning("Job %s exceeded its execution timeout", message.job_id)
                 return
             except Exception as error:
-                if await self.job_store.fail(execution, self.worker_id, str(error)):
+                if await self._record_failure(execution, str(error)):
                     await self.queue.acknowledge(message)
                 logger.exception("Task handler failed for job %s", message.job_id)
                 return
@@ -312,6 +333,12 @@ class Worker:
                 await self.leases.release(lease)
             except Exception:
                 logger.exception("Worker %s could not release its execution lease", self.worker_id)
+
+    async def _record_failure(self, execution: JobExecution, error: str) -> bool:
+        if self.retry_manager is None:
+            return await self.job_store.fail(execution, self.worker_id, error)
+        result = await self.retry_manager.handle_failure(execution, self.worker_id, error)
+        return result.disposition is not RetryDisposition.OWNERSHIP_LOST
 
     async def _execute_with_lease(
         self,
