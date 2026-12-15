@@ -1,7 +1,7 @@
 # TaskFlow Development Checklist
 
 - [x] Phase 1: project foundation and environment setup
-- [ ] Phase 2: database models and migrations
+- [x] Phase 2: database models and migrations
 - [ ] Phase 3: Redis queue implementation
 - [ ] Phase 4: worker system
 - [ ] Phase 5: reliability and fault tolerance
@@ -21,3 +21,12 @@
 - [x] API package scaffolded
 - [x] Health endpoint tests pass
 - [x] Lint and type checks pass
+
+## Phase 2 acceptance
+
+- [x] Nine tenant-aware SQLAlchemy models defined with PostgreSQL UUID/JSONB types
+- [x] Constraints and query-path indexes defined for persistence entities
+- [x] Async application session factory and synchronous Alembic migration runner configured
+- [x] Initial migration added and PostgreSQL offline SQL generation verified
+- [x] Model metadata tests pass
+- [ ] Live PostgreSQL upgrade/downgrade (PostgreSQL and Docker are unavailable in this environment)
