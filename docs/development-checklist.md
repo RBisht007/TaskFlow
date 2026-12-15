@@ -6,7 +6,7 @@
 - [x] Phase 4: worker system
 - [ ] Phase 5: reliability and fault tolerance
 - [ ] Phase 6: scheduler and retries (implementation complete; live infrastructure validation pending)
-- [ ] Phase 7: APIs, authentication, and webhooks
+- [ ] Phase 7: APIs, authentication, and webhooks (implementation complete; live infrastructure validation pending)
 - [ ] Phase 8: React dashboard
 - [ ] Phase 9: monitoring and Docker
 - [ ] Phase 10: testing, documentation, and final review
@@ -75,3 +75,13 @@
 - [x] Unit, fakeredis integration-style, and multi-scheduler concurrency tests pass
 - [x] Full test suite, Ruff, mypy, and offline migration upgrade/downgrade SQL pass
 - [ ] Live PostgreSQL and Redis integration/failure-injection tests (services unavailable locally)
+
+## Phase 7 acceptance
+
+- [x] Versioned `/api/v1` job, queue, worker, scheduler, DLQ, metrics, and health endpoints
+- [x] Hashed API keys, expiry/revocation, tenant-level RBAC, and tenant-scoped data access
+- [x] Strict request validation, idempotent job submission, bounded pagination, and Redis rate limits
+- [x] Asynchronous HMAC-SHA256 webhook delivery with environment secret references, attempt history, stale-claim recovery, and capped retries
+- [x] Unit, API integration, and cross-tenant isolation tests pass using SQLite and fakeredis
+- [x] Full suite (52 tests), Ruff, mypy, and offline migration upgrade/downgrade SQL pass
+- [ ] Live PostgreSQL, Redis, and webhook-network integration tests (services are unavailable locally)

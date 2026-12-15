@@ -47,13 +47,17 @@ class Tenant(UUIDPrimaryKey, TimestampMixin, Base):
 
 class ApiKey(UUIDPrimaryKey, Base):
     __tablename__ = "api_keys"
-    __table_args__ = (Index("ix_api_keys_tenant_id", "tenant_id"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'operator', 'viewer')", name="valid_role"),
+        Index("ix_api_keys_tenant_id", "tenant_id"),
+    )
 
     tenant_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     key_hash: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
     label: Mapped[str] = mapped_column(String(100), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, server_default="viewer")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -189,6 +193,7 @@ class WebhookDelivery(UUIDPrimaryKey, Base):
         ),
         UniqueConstraint("endpoint_id", "event_id", name="uq_webhook_deliveries_endpoint_event"),
         Index("ix_webhook_deliveries_status_next_attempt", "status", "next_attempt_at"),
+        Index("ix_webhook_deliveries_status_locked_at", "status", "locked_at"),
     )
 
     endpoint_id: Mapped[UUID] = mapped_column(
@@ -202,9 +207,28 @@ class WebhookDelivery(UUIDPrimaryKey, Base):
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     response_status: Mapped[int | None] = mapped_column(Integer)
     last_error: Mapped[str | None] = mapped_column(Text)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WebhookDeliveryAttempt(UUIDPrimaryKey, Base):
+    __tablename__ = "webhook_delivery_attempts"
+    __table_args__ = (
+        CheckConstraint("duration_ms >= 0", name="valid_duration"),
+        Index("ix_webhook_delivery_attempts_delivery_attempted", "delivery_id", "attempted_at"),
+    )
+
+    delivery_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("webhook_deliveries.id", ondelete="CASCADE"), nullable=False
+    )
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    response_status: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class Schedule(UUIDPrimaryKey, TimestampMixin, Base):

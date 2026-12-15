@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +31,14 @@ class Settings(BaseSettings):
     retry_base_delay_seconds: float = 1
     retry_max_delay_seconds: float = 300
     retry_jitter_ratio: float = 0.2
+    api_rate_limit_per_minute: int = Field(default=120, ge=1)
+    webhook_timeout_seconds: float = 10
+    webhook_poll_interval_seconds: float = 1
+    webhook_batch_size: int = 100
+    webhook_max_attempts: int = 8
+    webhook_retry_base_seconds: float = 2
+    webhook_retry_max_seconds: float = 300
+    webhook_claim_timeout_seconds: float = 60
 
 
 settings = Settings()

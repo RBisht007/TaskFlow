@@ -21,6 +21,12 @@ DEFAULT_PRIORITY_WEIGHTS: Mapping[Priority, int] = {
     Priority.NORMAL: 2,
     Priority.LOW: 1,
 }
+PRIORITY_LEVELS: Mapping[Priority, int] = {
+    Priority.LOW: 0,
+    Priority.NORMAL: 1,
+    Priority.HIGH: 2,
+    Priority.CRITICAL: 3,
+}
 
 _ENQUEUE_SCRIPT = """
 return redis.call('XADD', KEYS[1], '*', 'job_id', ARGV[1], 'payload', ARGV[2])

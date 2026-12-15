@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from taskflow.config import settings
 from taskflow.db.models import Job, OutboxEvent, Schedule
-from taskflow.queue import Priority, RedisStreamQueue
+from taskflow.queue import PRIORITY_LEVELS, Priority, RedisStreamQueue
 
 logger = logging.getLogger(__name__)
 
@@ -425,13 +425,14 @@ class TaskScheduler:
                     ).get_next(datetime)
                     next_run_at = _utc_datetime(next_local)
                     job_id = uuid4()
+                    priority = Priority(schedule.payload.get("priority", Priority.NORMAL.value))
                     session.add(
                         Job(
                             id=job_id,
                             tenant_id=schedule.tenant_id,
                             queue_name=schedule.queue_name,
                             status="queued",
-                            priority=0,
+                            priority=PRIORITY_LEVELS[priority],
                             payload=dict(schedule.payload),
                             available_at=due_at,
                         )

@@ -4,11 +4,12 @@ TaskFlow is a modular distributed task and webhook processing platform.
 
 ## Status
 
-Phases 1 through 4 are complete. Phase 5 adds the transactional outbox publisher, durable job
-state transitions, bounded worker execution, and recovery paths. Phase 6 adds delayed and
-timezone-aware recurring scheduling, retry backoff, and dead-letter routing. Live PostgreSQL,
-Redis, and Docker verification remains outstanding in this environment; queue, worker, and
-scheduler behavior is covered with fakeredis.
+Phases 1 through 6 provide the project foundation, durable jobs, Redis queues, workers, retries,
+scheduling, and dead-letter routing. Phase 7 adds tenant-scoped REST APIs, API-key authentication,
+RBAC, rate limiting, and signed asynchronous webhooks. Live PostgreSQL, Redis, and Docker
+verification remains outstanding in this environment; local database/API checks use SQLite and
+Redis behavior uses fakeredis. Phase 7 unit, API integration, and tenant-isolation checks pass;
+Phase 8 has not started.
 
 ## Local setup
 
@@ -61,3 +62,7 @@ Delayed and recurring jobs use recoverable Redis Sorted Set indexes backed by Po
 schedule records. Workers coordinate scheduler activity across instances and use capped
 exponential retries with jitter before routing exhausted jobs to the dead-letter stream. See
 [docs/scheduler.md](docs/scheduler.md) for scheduling, cancellation, recovery, and retry behavior.
+
+The versioned API uses tenant-scoped API keys and a Redis-backed per-tenant rate limit. See
+[docs/api.md](docs/api.md) for the endpoint catalog, roles, key provisioning, and webhook worker
+operations.

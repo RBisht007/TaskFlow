@@ -13,6 +13,7 @@ from taskflow.db.models import (
     Schedule,
     Tenant,
     WebhookDelivery,
+    WebhookDeliveryAttempt,
     WebhookEndpoint,
 )
 
@@ -27,6 +28,7 @@ def test_metadata_contains_all_phase_two_tables() -> None:
         "outbox_events",
         "webhook_endpoints",
         "webhook_deliveries",
+        "webhook_delivery_attempts",
         "schedules",
     }
 
@@ -41,6 +43,7 @@ def test_primary_keys_are_uuid_and_json_payloads_are_postgresql_jsonb() -> None:
         OutboxEvent,
         WebhookEndpoint,
         WebhookDelivery,
+        WebhookDeliveryAttempt,
         Schedule,
     )
 

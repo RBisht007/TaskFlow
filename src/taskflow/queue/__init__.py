@@ -1,5 +1,11 @@
 """Redis-backed job queue."""
 
-from taskflow.queue.streams import PendingMessage, Priority, QueueMessage, RedisStreamQueue
+from taskflow.queue.streams import (
+    PRIORITY_LEVELS,
+    PendingMessage,
+    Priority,
+    QueueMessage,
+    RedisStreamQueue,
+)
 
-__all__ = ["PendingMessage", "Priority", "QueueMessage", "RedisStreamQueue"]
+__all__ = ["PRIORITY_LEVELS", "PendingMessage", "Priority", "QueueMessage", "RedisStreamQueue"]

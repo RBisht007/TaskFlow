@@ -283,6 +283,7 @@ async def test_schedule_uses_local_timezone_and_advances_cron(
     scheduler._last_recovery = 0
     assert await scheduler.run_once() == 1
     assert len(database.jobs) == 1
+    assert database.jobs[0].priority == 1
     assert len(database.outbox) == 1
     assert schedule.last_run_at is not None
     assert schedule.next_run_at > schedule.last_run_at
