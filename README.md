@@ -4,12 +4,12 @@ TaskFlow is a modular distributed task and webhook processing platform.
 
 ## Status
 
-Phases 1 through 6 provide the project foundation, durable jobs, Redis queues, workers, retries,
-scheduling, and dead-letter routing. Phase 7 adds tenant-scoped REST APIs, API-key authentication,
-RBAC, rate limiting, and signed asynchronous webhooks. Live PostgreSQL, Redis, and Docker
-verification remains outstanding in this environment; local database/API checks use SQLite and
-Redis behavior uses fakeredis. Phase 7 unit, API integration, and tenant-isolation checks pass;
-Phase 8 has not started.
+Phases 1 through 7 provide the project foundation, durable jobs, Redis queues, workers, retries,
+scheduling, dead-letter routing, tenant-scoped REST APIs, API-key authentication, RBAC, rate
+limiting, and signed asynchronous webhooks. Phase 8 adds an isolated React/TypeScript operations
+dashboard backed by the versioned API. Live PostgreSQL, Redis, and Docker verification remains
+outstanding in this environment; local database/API checks use SQLite and Redis behavior uses
+fakeredis.
 
 ## Local setup
 
@@ -66,3 +66,20 @@ exponential retries with jitter before routing exhausted jobs to the dead-letter
 The versioned API uses tenant-scoped API keys and a Redis-backed per-tenant rate limit. See
 [docs/api.md](docs/api.md) for the endpoint catalog, roles, key provisioning, and webhook worker
 operations.
+
+## React dashboard
+
+The standalone React dashboard lives in `frontend/` and proxies `/api` requests to the local API
+on `http://127.0.0.1:8000` during development:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Enter a provisioned API key in the dashboard to load tenant-scoped jobs, queues, workers,
+schedules, dead letters, and Prometheus metrics. The key stays in the current browser tab's
+session storage and is removed when disconnected. Run `npm run typecheck`, `npm test`, and
+`npm run build` from `frontend/` to validate the dashboard. See [docs/api.md](docs/api.md) for
+the frontend/API integration details.

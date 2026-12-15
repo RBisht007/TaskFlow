@@ -7,7 +7,7 @@
 - [ ] Phase 5: reliability and fault tolerance
 - [ ] Phase 6: scheduler and retries (implementation complete; live infrastructure validation pending)
 - [ ] Phase 7: APIs, authentication, and webhooks (implementation complete; live infrastructure validation pending)
-- [ ] Phase 8: React dashboard
+- [x] Phase 8: React dashboard
 - [ ] Phase 9: monitoring and Docker
 - [ ] Phase 10: testing, documentation, and final review
 
@@ -85,3 +85,17 @@
 - [x] Unit, API integration, and cross-tenant isolation tests pass using SQLite and fakeredis
 - [x] Full suite (52 tests), Ruff, mypy, and offline migration upgrade/downgrade SQL pass
 - [ ] Live PostgreSQL, Redis, and webhook-network integration tests (services are unavailable locally)
+
+## Phase 8 acceptance
+
+- [x] Standalone React, TypeScript, Vite, and Tailwind frontend with its own `package.json`
+- [x] System overview reads readiness and live jobs, queue, worker, and dead-letter endpoints
+- [x] Jobs list, job details, and execution attempts use the versioned API; submit and cancel use API mutations
+- [x] Queue details and active worker status use the queue and worker API responses
+- [x] DLQ listing and replay use the backend dead-letter endpoints
+- [x] Scheduler list, create, and disable use the recurring schedule endpoints
+- [x] Analytics parses real Prometheus exposition returned by `/api/v1/metrics`; no dashboard-side metrics are fabricated
+- [x] API key is held in browser session storage, and API errors are surfaced in the relevant view
+- [x] Frontend dashboard/API integration tests pass (4 tests); backend ASGI API integration tests pass (9 tests)
+- [x] Frontend TypeScript type-check and production Vite build pass
+- [x] Dashboard setup and API wiring documented in the README and API guide

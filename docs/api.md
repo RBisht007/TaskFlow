@@ -77,3 +77,25 @@ public webhook destinations at the network layer.
 `WEBHOOK_*` environment variables configure polling, batch size, request timeout, claim expiry,
 retry base/cap, and maximum attempts. Delivery history includes each HTTP response code or
 failure and elapsed milliseconds.
+
+## React dashboard
+
+The standalone React, TypeScript, Vite, and Tailwind dashboard is in `frontend/`. Start the API
+at `http://127.0.0.1:8000`, then run:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite proxies `/api` to the local API. The dashboard requests readiness, jobs and job-attempt
+details, queues and queue details, active workers, the DLQ, recurring schedules, and the
+Prometheus exposition endpoint. Job submission/cancellation, DLQ replay, and schedule
+create/cancel actions use the corresponding operator endpoints. The API key is held in browser
+session storage only and sent using `X-API-Key`; disconnecting clears it. For a separately hosted
+API, configure `VITE_API_BASE_URL` and allow the dashboard origin in the API's CORS policy.
+
+Validate frontend types, the frontend/API request contract, and the production bundle with
+`npm run typecheck`, `npm test`, and `npm run build`. The backend ASGI integration checks for
+these endpoint families run with `pytest tests/test_api.py`.
