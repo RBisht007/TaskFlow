@@ -4,10 +4,11 @@ TaskFlow is a modular distributed task and webhook processing platform.
 
 ## Status
 
-Phases 1 through 3 are complete. The repository contains the API foundation, async SQLAlchemy
-models, the initial Alembic migration, and a Redis Streams queue. PostgreSQL, Redis, and Docker
-are unavailable in the current development environment, so live infrastructure verification
-remains outstanding; queue behavior is covered with fakeredis.
+Phases 1 through 4 are complete. The repository contains the API foundation, async SQLAlchemy
+models, the initial Alembic migration, a Redis Streams queue, and an independent worker runtime.
+PostgreSQL, Redis, and Docker are unavailable in the current development environment, so live
+infrastructure verification remains outstanding; queue and worker behavior are covered with
+fakeredis.
 
 ## Local setup
 
@@ -46,3 +47,7 @@ The async Redis Streams implementation uses one stream per queue priority and a 
 for competing consumers. It provides weighted priority fairness, acknowledgements, pending
 message inspection, and recovery of abandoned deliveries. See [docs/redis-queue.md](docs/redis-queue.md)
 for the queue API and operational details.
+
+The worker runtime runs independently from the API, uses an explicit allow-listed task registry,
+and provides configurable concurrency, heartbeats, execution leases, fencing tokens, and graceful
+shutdown. See [docs/workers.md](docs/workers.md) for worker setup and configuration.

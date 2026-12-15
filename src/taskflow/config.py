@@ -12,6 +12,14 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     jwt_secret: str = "change-me-in-development"
     jwt_algorithm: str = "HS256"
+    worker_concurrency: int = 4
+    worker_poll_interval_seconds: float = 0.1
+    worker_heartbeat_interval_seconds: float = 5
+    worker_heartbeat_ttl_seconds: float = 15
+    worker_execution_lease_seconds: float = 30
+    worker_lease_renew_interval_seconds: float = 10
+    worker_recovery_idle_seconds: float = 30
+    worker_recovery_check_interval_seconds: float = 5
 
 
 settings = Settings()

@@ -3,7 +3,7 @@
 - [x] Phase 1: project foundation and environment setup
 - [x] Phase 2: database models and migrations
 - [x] Phase 3: Redis queue implementation
-- [ ] Phase 4: worker system
+- [x] Phase 4: worker system
 - [ ] Phase 5: reliability and fault tolerance
 - [ ] Phase 6: scheduler and retries
 - [ ] Phase 7: APIs, authentication, and webhooks
@@ -40,3 +40,14 @@
 - [x] fakeredis integration tests cover stream operations, Lua scripts, fairness, and recovery
 - [x] Full test suite, Ruff lint, and mypy pass
 - [x] Live Redis/Docker unavailable locally; fakeredis used for queue integration validation
+
+## Phase 4 acceptance
+
+- [x] Async worker runtime supports separate worker processes and configurable per-process concurrency
+- [x] Worker IDs, expiring heartbeats, and live worker discovery
+- [x] Explicit task registry dispatches only allow-listed names from message payloads
+- [x] Atomic per-job execution leases with monotonic fencing tokens and owner-checked renewal/release
+- [x] Lease renewal during execution, graceful stop-intake and drain, and stale pending-message reclaim
+- [x] fakeredis unit and concurrency tests cover worker lifecycle, leases, fencing, heartbeat expiry, and recovery
+- [x] Full test suite (19 tests), Ruff lint, and mypy pass
+- [ ] Live Redis worker smoke test (Redis is unavailable in this environment)
