@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from taskflow.config import settings
 from taskflow.db.models import Job, OutboxEvent, Schedule
+from taskflow.metrics import jobs_dispatched_total
 from taskflow.queue import PRIORITY_LEVELS, Priority, RedisStreamQueue
 
 logger = logging.getLogger(__name__)
@@ -369,6 +370,7 @@ class TaskScheduler:
                 continue
             priority = Priority(job.payload.get("priority", Priority.NORMAL.value))
             await self.queue.enqueue(str(job.id), dict(job.payload), priority)
+            jobs_dispatched_total.labels("scheduler").inc()
             async with self.sessions() as session, session.begin():
                 await session.execute(
                     update(Job)

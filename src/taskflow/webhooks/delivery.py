@@ -24,6 +24,7 @@ from taskflow.db.models import (
     WebhookDeliveryAttempt,
     WebhookEndpoint,
 )
+from taskflow.metrics import webhook_deliveries_total, webhook_delivery_duration_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -303,6 +304,8 @@ class WebhookDeliveryService:
                 error = f"{type(delivery_error).__name__}: {delivery_error}"[:4000]
             duration_ms = max(0, int((time.monotonic() - started) * 1000))
             await self._record_attempt(claim, response_status, error, duration_ms)
+            webhook_deliveries_total.labels("failed" if error is not None else "succeeded").inc()
+            webhook_delivery_duration_seconds.observe(duration_ms / 1000)
 
     async def _record_attempt(
         self,

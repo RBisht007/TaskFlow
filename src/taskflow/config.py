@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
+    metrics_port: int = 9100
     log_level: str = "INFO"
     database_url: str = "postgresql+asyncpg://taskflow:taskflow@localhost:5432/taskflow"
     redis_url: str = "redis://localhost:6379/0"
@@ -39,6 +40,14 @@ class Settings(BaseSettings):
     webhook_retry_base_seconds: float = 2
     webhook_retry_max_seconds: float = 300
     webhook_claim_timeout_seconds: float = 60
+
+    @model_validator(mode="after")
+    def production_requires_strong_jwt_secret(self) -> "Settings":
+        if self.app_env.lower() == "production" and (
+            len(self.jwt_secret) < 32 or self.jwt_secret.startswith("replace-with-")
+        ):
+            raise ValueError("production JWT_SECRET must be a non-placeholder value of 32+ chars")
+        return self
 
 
 settings = Settings()

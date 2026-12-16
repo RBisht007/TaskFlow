@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import fakeredis.aioredis
 import pytest
+from prometheus_client import REGISTRY
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.dml import Update
 from sqlalchemy.sql.selectable import Select
@@ -372,6 +373,7 @@ async def test_scheduler_rejects_naive_run_times_and_invalid_timezones(
 async def test_retry_reschedules_and_exhaustion_routes_durable_dlq_event(
     redis_client: fakeredis.aioredis.FakeRedis,
 ) -> None:
+    retries_before = REGISTRY.get_sample_value("taskflow_jobs_retried_total") or 0
     database = _MemoryDatabase()
     scheduler = _scheduler(redis_client, database)
     job = Job(
@@ -403,6 +405,7 @@ async def test_retry_reschedules_and_exhaustion_routes_durable_dlq_event(
     retry = await manager.handle_failure(execution, "worker-1", "temporary")
 
     assert retry.disposition is RetryDisposition.RETRY_SCHEDULED
+    assert REGISTRY.get_sample_value("taskflow_jobs_retried_total") == retries_before + 1
     assert job.status == "queued"
     assert job.dispatched_at is None
     assert first_attempt.status == "failed"

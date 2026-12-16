@@ -39,6 +39,7 @@ from taskflow.db.models import (
     WebhookDeliveryAttempt,
     WebhookEndpoint,
 )
+from taskflow.metrics import jobs_submitted_total
 from taskflow.queue import PRIORITY_LEVELS, RedisStreamQueue
 from taskflow.scheduler import TaskScheduler
 
@@ -147,6 +148,7 @@ async def create_job(
             status_code=status.HTTP_409_CONFLICT,
             detail="Idempotency key is already in use",
         ) from error
+    jobs_submitted_total.inc()
     return _job_read(job)
 
 
@@ -520,6 +522,11 @@ async def replay_dead_letter(
 
 @router.get("/metrics")
 async def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@public_router.get("/metrics")
+async def public_metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

@@ -5,6 +5,12 @@ the API. Each process should construct its own Redis client, queue, allow-listed
 and worker. Set `WORKER_CONCURRENCY` to control the number of concurrent handlers in each
 process; run multiple processes when additional independent workers are needed.
 
+The Compose worker starts through `python -m taskflow.service worker`, publishes internal
+Prometheus health and execution metrics, and registers `taskflow.noop` for smoke/load testing.
+Trusted application task modules may add handlers by exporting `register_tasks(registry)` and
+setting `TASKFLOW_TASKS_MODULE`; they must not replace the explicit allow-list with dynamic task
+imports.
+
 ## Registering safe task handlers
 
 Handlers are registered by trusted application code. A queued payload selects a handler only by

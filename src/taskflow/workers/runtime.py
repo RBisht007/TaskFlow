@@ -11,6 +11,13 @@ from redis.exceptions import RedisError
 
 from taskflow.config import settings
 from taskflow.db.session import SessionFactory
+from taskflow.metrics import (
+    job_attempts_total,
+    jobs_completed_total,
+    jobs_failed_total,
+    observe_job_execution,
+    workers_up,
+)
 from taskflow.queue import QueueMessage, RedisStreamQueue
 from taskflow.retries import RetryDisposition, RetryManager, RetryPolicy
 from taskflow.scheduler import TaskScheduler
@@ -184,6 +191,7 @@ class Worker:
                 )
                 await self._wait_before_retry()
 
+        workers_up.labels(self.worker_id).set(1)
         heartbeat_task = asyncio.create_task(self._heartbeat_loop())
         consumer_tasks = [
             asyncio.create_task(self._consume(slot)) for slot in range(self.config.concurrency)
@@ -209,6 +217,7 @@ class Worker:
             await asyncio.gather(*consumer_tasks)
         finally:
             self._stop_event.set()
+            workers_up.labels(self.worker_id).set(0)
             await asyncio.gather(*consumer_tasks, return_exceptions=True)
             if scheduler_task is not None:
                 await asyncio.gather(scheduler_task, return_exceptions=True)
@@ -228,7 +237,10 @@ class Worker:
             try:
                 await self.directory.heartbeat(self.worker_id, self.config.heartbeat_ttl_ms)
             except Exception:
+                workers_up.labels(self.worker_id).set(0)
                 logger.exception("Worker %s could not refresh its Redis heartbeat", self.worker_id)
+            else:
+                workers_up.labels(self.worker_id).set(1)
 
     async def _wait_before_retry(self) -> None:
         try:
@@ -287,47 +299,52 @@ class Worker:
 
             execution = claim.execution
             durable_message = replace(message, payload=execution.payload)
-            try:
-                handler = self.task_registry.resolve(durable_message.payload.get("task_type"))
-                await self._execute_with_lease(handler, durable_message, lease)
-            except _ExecutionLeaseLost:
-                logger.warning(
-                    "Worker %s lost its lease for job %s", self.worker_id, message.job_id
-                )
-                return
-            except _ExecutionTimedOut:
-                if await self._record_failure(
-                    execution,
-                    f"Execution exceeded {self.config.execution_timeout_seconds}s",
-                ):
-                    await self.queue.acknowledge(message)
-                logger.warning("Job %s exceeded its execution timeout", message.job_id)
-                return
-            except Exception as error:
-                if await self._record_failure(execution, str(error)):
-                    await self.queue.acknowledge(message)
-                logger.exception("Task handler failed for job %s", message.job_id)
-                return
+            with observe_job_execution(self.worker_id):
+                try:
+                    handler = self.task_registry.resolve(durable_message.payload.get("task_type"))
+                    await self._execute_with_lease(handler, durable_message, lease)
+                except _ExecutionLeaseLost:
+                    logger.warning(
+                        "Worker %s lost its lease for job %s", self.worker_id, message.job_id
+                    )
+                    return
+                except _ExecutionTimedOut:
+                    if await self._record_failure(
+                        execution,
+                        f"Execution exceeded {self.config.execution_timeout_seconds}s",
+                    ):
+                        await self.queue.acknowledge(message)
+                    logger.warning("Job %s exceeded its execution timeout", message.job_id)
+                    return
+                except Exception as error:
+                    if await self._record_failure(execution, str(error)):
+                        await self.queue.acknowledge(message)
+                    logger.exception("Task handler failed for job %s", message.job_id)
+                    return
 
-            try:
-                lease_renewed = await self.leases.renew(lease, self.config.execution_lease_ttl_ms)
-            except RedisError as error:
-                raise _ExecutionLeaseLost("Redis lease renewal failed") from error
-            if not lease_renewed:
-                raise _ExecutionLeaseLost(f"execution lease lost for job {message.job_id!r}")
-            if not await self.job_store.succeed(execution, self.worker_id):
-                logger.warning(
-                    "Worker %s lost durable ownership of job %s before completion",
-                    self.worker_id,
-                    message.job_id,
-                )
-                return
-            if not await self.queue.acknowledge(message):
-                logger.warning(
-                    "Worker %s finished job %s but its queue message was already acknowledged",
-                    self.worker_id,
-                    message.job_id,
-                )
+                try:
+                    lease_renewed = await self.leases.renew(
+                        lease, self.config.execution_lease_ttl_ms
+                    )
+                except RedisError as error:
+                    raise _ExecutionLeaseLost("Redis lease renewal failed") from error
+                if not lease_renewed:
+                    raise _ExecutionLeaseLost(f"execution lease lost for job {message.job_id!r}")
+                if not await self.job_store.succeed(execution, self.worker_id):
+                    logger.warning(
+                        "Worker %s lost durable ownership of job %s before completion",
+                        self.worker_id,
+                        message.job_id,
+                    )
+                    return
+                job_attempts_total.labels("succeeded").inc()
+                jobs_completed_total.inc()
+                if not await self.queue.acknowledge(message):
+                    logger.warning(
+                        "Worker %s finished job %s but its queue message was already acknowledged",
+                        self.worker_id,
+                        message.job_id,
+                    )
         finally:
             try:
                 await self.leases.release(lease)
@@ -336,8 +353,16 @@ class Worker:
 
     async def _record_failure(self, execution: JobExecution, error: str) -> bool:
         if self.retry_manager is None:
-            return await self.job_store.fail(execution, self.worker_id, error)
+            recorded = await self.job_store.fail(execution, self.worker_id, error)
+            if recorded:
+                job_attempts_total.labels("failed").inc()
+                jobs_failed_total.inc()
+            return recorded
         result = await self.retry_manager.handle_failure(execution, self.worker_id, error)
+        if result.disposition is not RetryDisposition.OWNERSHIP_LOST:
+            job_attempts_total.labels("failed").inc()
+            if result.disposition is not RetryDisposition.RETRY_SCHEDULED:
+                jobs_failed_total.inc()
         return result.disposition is not RetryDisposition.OWNERSHIP_LOST
 
     async def _execute_with_lease(

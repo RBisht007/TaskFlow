@@ -83,3 +83,13 @@ schedules, dead letters, and Prometheus metrics. The key stays in the current br
 session storage and is removed when disconnected. Run `npm run typecheck`, `npm test`, and
 `npm run build` from `frontend/` to validate the dashboard. See [docs/api.md](docs/api.md) for
 the frontend/API integration details.
+
+## Monitoring and Docker
+
+Phase 9 adds Prometheus instrumentation and a provisioned Grafana dashboard, Dockerfiles, and a
+Compose stack for PostgreSQL, Redis, the API, workers, scheduler, outbox publisher, webhook service,
+frontend, Prometheus, and Grafana. Follow
+[docs/monitoring-and-deployment.md](docs/monitoring-and-deployment.md) to configure secrets, run
+the stack, provision its first API key, and execute measured 100-, 1,000-, and 10,000-job load
+tests. Docker and Docker Compose are not available in the current environment, so live-stack and
+benchmark results have not been claimed.

@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import fakeredis.aioredis
 import pytest
+from prometheus_client import REGISTRY
 
 from taskflow.queue import Priority, QueueMessage, RedisStreamQueue
 from taskflow.workers import (
@@ -240,6 +241,7 @@ async def test_worker_recovers_abandoned_message_while_queue_remains_busy(
 async def test_duplicate_messages_do_not_execute_a_durable_job_concurrently(
     redis_client: fakeredis.aioredis.FakeRedis,
 ) -> None:
+    completed_before = REGISTRY.get_sample_value("taskflow_jobs_completed_total") or 0
     queue = RedisStreamQueue(redis_client)
     registry = TaskRegistry()
     job_id = str(uuid4())
@@ -271,6 +273,7 @@ async def test_duplicate_messages_do_not_execute_a_durable_job_concurrently(
 
     assert executions == 1
     assert store.statuses[job_id] == "succeeded"
+    assert REGISTRY.get_sample_value("taskflow_jobs_completed_total") == completed_before + 1
     assert await queue.pending(Priority.NORMAL) == []
 
 

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from taskflow.config import settings
 from taskflow.db.models import Job, JobAttempt, OutboxEvent
+from taskflow.metrics import jobs_retried_total
 from taskflow.scheduler import TaskScheduler
 
 if TYPE_CHECKING:
@@ -173,5 +174,6 @@ class RetryManager:
         if result.disposition is RetryDisposition.RETRY_SCHEDULED:
             if result.run_at is None:
                 raise RuntimeError("retry decision is missing its scheduled time")
+            jobs_retried_total.inc()
             await self.scheduler.index_job(execution.job_id, result.run_at)
         return result

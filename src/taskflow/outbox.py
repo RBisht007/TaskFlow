@@ -11,6 +11,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from taskflow.db.models import Job, OutboxEvent
+from taskflow.metrics import jobs_dispatched_total, outbox_events_published_total
 from taskflow.queue import Priority, RedisStreamQueue
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,9 @@ class OutboxPublisher:
                     claim.event_id,
                     claim.aggregate_id if claim.event_type == "job.queued" else None,
                 )
+                outbox_events_published_total.labels(claim.event_type).inc()
+                if claim.event_type == "job.queued":
+                    jobs_dispatched_total.labels("outbox").inc()
                 published += 1
             except Exception as error:
                 logger.exception("Could not publish outbox event %s", claim.event_id)

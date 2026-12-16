@@ -10,7 +10,9 @@ The REST API is rooted at `/api/v1`. Send an `X-API-Key` header to protected end
 keys are returned once when issued and only their SHA-256 hashes are persisted. Store the
 returned value in a secret manager; do not log it or put it in source control. Initial tenant
 and administrator-key provisioning is an operator task using `Tenant` and
-`taskflow.api.auth.issue_api_key` from a trusted provisioning process.
+`taskflow.api.auth.issue_api_key` from a trusted provisioning process. The Compose stack also
+provides `python -m taskflow.provision --tenant-slug <slug> --tenant-name <name>` to create the
+first tenant and print its administrator key once.
 
 ## Roles
 
@@ -40,7 +42,8 @@ tenant and minute; the default limit is 120 requests per minute and can be chang
 | `GET /api/v1/scheduler/schedules`, `POST /api/v1/scheduler/schedules` | List and create recurring schedules |
 | `DELETE /api/v1/scheduler/schedules/{id}` | Disable a recurring schedule |
 | `GET /api/v1/dlq`, `POST /api/v1/dlq/{id}/replay` | Inspect and replay failed jobs |
-| `GET /api/v1/metrics` | Prometheus exposition endpoint |
+| `GET /metrics` | Public Prometheus scrape endpoint; restrict access at the network boundary |
+| `GET /api/v1/metrics` | Authenticated Prometheus exposition endpoint for API clients |
 | `GET /api/v1/webhooks`, `POST /api/v1/webhooks` | List and create webhook endpoints |
 | `DELETE /api/v1/webhooks/{id}` | Disable a webhook endpoint |
 | `GET /api/v1/webhooks/{id}/deliveries` | Paginated webhook attempt history |

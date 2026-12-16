@@ -8,7 +8,7 @@
 - [ ] Phase 6: scheduler and retries (implementation complete; live infrastructure validation pending)
 - [ ] Phase 7: APIs, authentication, and webhooks (implementation complete; live infrastructure validation pending)
 - [x] Phase 8: React dashboard
-- [ ] Phase 9: monitoring and Docker
+- [ ] Phase 9: monitoring and Docker (implementation complete; Docker runtime validation pending)
 - [ ] Phase 10: testing, documentation, and final review
 
 ## Phase 1 acceptance
@@ -99,3 +99,16 @@
 - [x] Frontend dashboard/API integration tests pass (4 tests); backend ASGI API integration tests pass (9 tests)
 - [x] Frontend TypeScript type-check and production Vite build pass
 - [x] Dashboard setup and API wiring documented in the README and API guide
+
+## Phase 9 acceptance
+
+- [x] Prometheus instrumentation tracks API latency, job submissions, dispatch, execution time, outcomes, retries, worker health, and webhook delivery
+- [x] Prometheus scrapes the public API endpoint and internal background-service metrics endpoints
+- [x] Grafana data source and throughput, latency, failures/retries, execution-time, and worker-health dashboard are provisioned
+- [x] Backend and frontend Dockerfiles, plus Compose services for PostgreSQL, Redis, API, worker, scheduler, outbox, webhook, frontend, Prometheus, and Grafana
+- [x] Persistent data volumes, dependency health checks, non-root application containers, and graceful shutdown periods are configured
+- [x] GitHub Actions workflow covers Compose validation/image builds, Python lint/type-check/build/tests, and frontend type-check/build/tests
+- [x] Load-test runner and exact 100-, 1,000-, and 10,000-job execution steps are documented; no benchmark values are fabricated
+- [x] 54 backend tests, Ruff, mypy, backend wheel build, frontend type-check/build/tests, and YAML/JSON parsing pass locally
+- [ ] Docker Compose native validation, Docker image builds, and live service health checks (Docker/Compose are unavailable in this environment)
+- [ ] Measured 100-, 1,000-, and 10,000-job runs (services cannot run in this environment)
