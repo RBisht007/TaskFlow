@@ -9,7 +9,7 @@
 - [ ] Phase 7: APIs, authentication, and webhooks (implementation complete; live infrastructure validation pending)
 - [x] Phase 8: React dashboard
 - [ ] Phase 9: monitoring and Docker (implementation complete; Docker runtime validation pending)
-- [ ] Phase 10: testing, documentation, and final review
+- [x] Phase 10: testing, documentation, and final review (local validation complete; live infrastructure runs remain pending)
 
 ## Phase 1 acceptance
 
@@ -24,7 +24,7 @@
 
 ## Phase 2 acceptance
 
-- [x] Nine tenant-aware SQLAlchemy models defined with PostgreSQL UUID/JSONB types
+- [x] Ten SQLAlchemy models defined with PostgreSQL UUID/JSONB types
 - [x] Constraints and query-path indexes defined for persistence entities
 - [x] Async application session factory and synchronous Alembic migration runner configured
 - [x] Initial migration added and PostgreSQL offline SQL generation verified
@@ -112,3 +112,18 @@
 - [x] 54 backend tests, Ruff, mypy, backend wheel build, frontend type-check/build/tests, and YAML/JSON parsing pass locally
 - [ ] Docker Compose native validation, Docker image builds, and live service health checks (Docker/Compose are unavailable in this environment)
 - [ ] Measured 100-, 1,000-, and 10,000-job runs (services cannot run in this environment)
+
+## Phase 10 acceptance
+
+- [x] Workspace inventory, existing test/doc review, and `.github/copilot-instructions.md` requirements review completed
+- [x] Backend suite covers model/auth/API behavior, Redis Streams, retries, worker and scheduler concurrency, tenant isolation, webhook signatures, and injected Redis/PostgreSQL interruptions
+- [x] API-to-outbox-to-Redis-to-worker-to-durable-readback E2E flow added and verified
+- [x] Outbox expired-claim recovery and crashed-worker pending-message recovery explicitly tested
+- [x] Browser E2E tests cover invalid/valid API key session handling, job submission/readback in the dashboard, and recurring schedule creation
+- [x] Root README covers local setup, architecture/features, API, environment configuration, deployment, and 100/1,000/10,000 load-test commands without inventing results
+- [x] Database design, architecture-decision records, and system/outbox/worker-lifecycle Mermaid diagrams documented; existing API, queue, worker, scheduler, reliability, and deployment guides reviewed
+- [x] Final requirement-to-evidence review and runtime validation report added
+- [x] Backend: 56 pytest tests pass; Ruff and mypy pass; wheel build succeeds; offline Alembic upgrade/downgrade generation succeeds
+- [x] Frontend: 4 Vitest tests pass; TypeScript check and Vite production build pass; 3 Chromium Playwright E2E tests pass
+- [ ] Live PostgreSQL/Redis fault-injection tests, Compose validation/image builds, and live service health checks (Docker CLI/daemon unavailable)
+- [ ] Measured 100-, 1,000-, and 10,000-job runs (live Docker services unavailable; pending)

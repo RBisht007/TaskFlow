@@ -205,9 +205,12 @@ async def test_worker_recovers_abandoned_message_while_queue_remains_busy(
     registry = TaskRegistry()
     stale_job_started = asyncio.Event()
     stale_job_id = str(uuid4())
+    stale_job_executions = 0
 
     async def handler(context: TaskContext, payload: dict[str, Any]) -> None:
+        nonlocal stale_job_executions
         if context.job_id == stale_job_id:
+            stale_job_executions += 1
             stale_job_started.set()
         else:
             await asyncio.sleep(0.02)
@@ -235,6 +238,9 @@ async def test_worker_recovers_abandoned_message_while_queue_remains_busy(
     await asyncio.wait_for(stale_job_started.wait(), timeout=1)
     worker.request_stop()
     await asyncio.wait_for(run_task, timeout=1)
+
+    assert stale_job_executions == 1
+    assert await queue.pending(Priority.NORMAL) == []
 
 
 @pytest.mark.asyncio

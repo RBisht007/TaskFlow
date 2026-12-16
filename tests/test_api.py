@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -23,6 +24,7 @@ from taskflow.db.base import Base
 from taskflow.db.models import (
     ApiKey,
     Job,
+    JobAttempt,
     OutboxEvent,
     Tenant,
     WebhookDelivery,
@@ -31,7 +33,11 @@ from taskflow.db.models import (
 )
 from taskflow.db.session import get_session
 from taskflow.main import app
+from taskflow.outbox import OutboxPublisher
+from taskflow.queue import Priority, RedisStreamQueue
 from taskflow.webhooks.delivery import WebhookDeliveryService
+from taskflow.workers import TaskContext, TaskRegistry, Worker, WorkerConfig
+from taskflow.workers.jobs import DurableJobStore
 
 
 @compiles(JSONB, "sqlite")
@@ -457,6 +463,7 @@ async def test_webhook_delivery_signs_payload_and_persists_retry_history(
             secret_ref="signing-key",
             event_types=["job.queued"],
             enabled=True,
+            created_at=datetime.now(UTC) - timedelta(minutes=1),
         )
         event = OutboxEvent(
             tenant_id=tenant_id,
@@ -465,6 +472,7 @@ async def test_webhook_delivery_signs_payload_and_persists_retry_history(
             payload={"task_type": "send_email", "priority": "normal"},
             status="published",
             attempts=1,
+            created_at=datetime.now(UTC),
         )
         ignored_event = OutboxEvent(
             tenant_id=tenant_id,
@@ -473,6 +481,7 @@ async def test_webhook_delivery_signs_payload_and_persists_retry_history(
             payload={"task_type": "unused"},
             status="published",
             attempts=1,
+            created_at=datetime.now(UTC),
         )
         session.add_all([endpoint, event, ignored_event])
         await session.flush()
@@ -607,3 +616,81 @@ async def test_expired_final_webhook_claim_fails_without_exceeding_attempt_limit
     assert stored_delivery.attempt_count == 1
     assert len(attempts) == 1
     assert attempts[0].response_status is None
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_job_submission_outbox_worker_completion(
+    api_context: ApiContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = await api_context.client.post(
+        "/api/v1/jobs",
+        headers=_headers(api_context.operator_key),
+        json={
+            "queue_name": "default",
+            "payload": {"task_type": "integration_work"},
+            "idempotency_key": f"e2e-{uuid4()}",
+        },
+    )
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+
+    queue = RedisStreamQueue(api_context.redis)
+    assert await OutboxPublisher(api_context.sessions, queue).publish_once() == 1
+
+    class SQLiteDateTime:
+        @staticmethod
+        def now(tz: Any = None) -> datetime:
+            value = datetime.now(tz)
+            return value.replace(tzinfo=None) if tz is not None else value
+
+    # SQLite drops timezone metadata on retrieval; normalize the worker clock for this test only.
+    monkeypatch.setattr("taskflow.workers.jobs.datetime", SQLiteDateTime)
+
+    executed = asyncio.Event()
+    registry = TaskRegistry()
+
+    async def handler(_context: TaskContext, payload: dict[str, Any]) -> None:
+        assert payload["task_type"] == "integration_work"
+        executed.set()
+
+    registry.register("integration_work", handler)
+    worker = Worker(
+        queue,
+        registry,
+        WorkerConfig(
+            concurrency=1,
+            poll_interval_seconds=0.005,
+            heartbeat_interval_seconds=0.01,
+            heartbeat_ttl_seconds=0.05,
+            execution_lease_seconds=0.1,
+            lease_renew_interval_seconds=0.02,
+            execution_timeout_seconds=0.2,
+            stale_worker_timeout_seconds=0.5,
+            recovery_idle_seconds=0.01,
+            recovery_check_interval_seconds=0.01,
+        ),
+        job_store=DurableJobStore(api_context.sessions, stale_after_seconds=0.5),
+    )
+    worker_task = asyncio.create_task(worker.run())
+    try:
+        await asyncio.wait_for(executed.wait(), timeout=2)
+    finally:
+        worker.request_stop()
+        await asyncio.wait_for(worker_task, timeout=2)
+
+    persisted = await api_context.client.get(
+        f"/api/v1/jobs/{job_id}",
+        headers=_headers(api_context.viewer_key),
+    )
+    assert persisted.status_code == 200
+    assert persisted.json()["status"] == "succeeded"
+    async with api_context.sessions() as session:
+        attempts = list(
+            await session.scalars(
+                select(JobAttempt).where(JobAttempt.job_id == UUID(job_id))
+            )
+        )
+    assert len(attempts) == 1
+    assert attempts[0].status == "succeeded"
+    assert await queue.pending(Priority.NORMAL) == []

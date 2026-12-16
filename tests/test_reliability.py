@@ -370,3 +370,34 @@ async def test_outbox_recovers_from_database_outage_after_redis_publish(
     stream_length = await redis_client.xlen(queue.stream_name(Priority.NORMAL))
     assert stream_length == 2
     assert event.status == "published"
+
+
+@pytest.mark.asyncio
+async def test_outbox_reclaims_expired_publishing_claim_after_publisher_crash(
+    redis_client: fakeredis.aioredis.FakeRedis,
+) -> None:
+    database = _FakeDatabase()
+    event = OutboxEvent(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        event_type="job.queued",
+        aggregate_id=uuid4(),
+        payload={"task_type": "work"},
+        status="publishing",
+        attempts=1,
+        locked_at=datetime.now(UTC) - timedelta(minutes=1),
+        available_at=datetime.now(UTC),
+        created_at=datetime.now(UTC),
+    )
+    database.events.append(event)
+    queue = RedisStreamQueue(redis_client)
+    publisher = OutboxPublisher(
+        _session_factory(database),
+        queue,
+        claim_timeout_seconds=30,
+    )
+
+    assert await publisher.publish_once() == 1
+    assert event.status == "published"
+    assert event.attempts == 2
+    assert await redis_client.xlen(queue.stream_name(Priority.NORMAL)) == 1
